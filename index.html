@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Mini Mapka GPS (HTTPS)</title>
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+
+  <style>
+    :root {
+      --size: 320px; /* rozmiar minimapki - możesz zmienić */
+      --accent: #00ffcc;
+      --bg: #0b0b0b;
+      --text: #c8ffe8;
+    }
+
+    html,body {
+      height: 100%;
+      margin: 0;
+      background: var(--bg);
+      font-family: Inter, system-ui, Arial, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text);
+    }
+
+    .container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      width: calc(var(--size) + 40px);
+    }
+
+    #map {
+      width: var(--size);
+      height: var(--size);
+      border-radius: 50%;
+      border: 3px solid var(--accent);
+      box-shadow: 0 0 18px rgba(0,255,204,0.12);
+      overflow: hidden;
+      touch-action: none;
+    }
+
+    #debug {
+      width: 100%;
+      background: rgba(255,255,255,0.03);
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+      line-height: 1.2;
+      color: var(--text);
+      word-break: break-word;
+    }
+
+    .small {
+      font-size: 12px;
+      opacity: 0.9;
+    }
+
+    .controls {
+      display:flex;
+      gap:8px;
+    }
+
+    .btn {
+      background: transparent;
+      border: 1px solid rgba(255,255,255,0.06);
+      color: var(--text);
+      padding: 6px 8px;
+      border-radius: 6px;
+      cursor:pointer;
+      font-size: 13px;
+    }
+    .btn:active { transform: translateY(1px); }
+
+    /* ukryj domyślne leaflet attribution/zoom, ale nie usuwaj tile credits */
+    .leaflet-control-zoom, .leaflet-control-attribution { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div id="map" aria-hidden="true"></div>
+    <div id="debug">Inicjalizacja... (strona musi być uruchomiona przez HTTPS)</div>
+    <div class="controls">
+      <button class="btn" id="recenterBtn">Wycentruj</button>
+      <button class="btn" id="clearTrailBtn">Wyczyść trasę</button>
+    </div>
+    <div class="small">Jeśli telefon nie pyta o lokalizację: sprawdź ustawienia przeglądarki / uprawnienia oraz czy strona jest na HTTPS.</div>
+  </div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script>
+    let map = null;
+    let marker = null;
+    let polyline = null;
+    let trail = [];
+    const debugEl = document.getElementById('debug');
+
+    function dbg(msg) {
+      debugEl.innerText = msg;
+      console.log(msg);
+    }
+
+    function initMap(lat, lon) {
+      if (!map) {
+        map = L.map('map', { zoomControl: false, attributionControl: true }).setView([lat, lon], 16);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '© OpenStreetMap'
+        }).addTo(map);
+
+        marker = L.circleMarker([lat, lon], {
+          radius: 6,
+          color: '#00ffcc',
+          fillColor: '#00ffcc',
+          fillOpacity: 1,
+          weight: 2
+        }).addTo(map);
+
+        trail = [[lat, lon]];
+        polyline = L.polyline(trail, { color: '#00ffcc', weight: 2, opacity: 0.9 }).addTo(map);
+
+        document.getElementById('recenterBtn').addEventListener('click', () => {
+          if (map && marker) map.setView(marker.getLatLng(), map.getZoom());
+        });
+        document.getElementById('clearTrailBtn').addEventListener('click', () => {
+          trail = marker ? [marker.getLatLng()] : [];
+          polyline.setLatLngs(trail);
+        });
+
+        dbg(`Zainicjalizowano mapę: ${lat.toFixed(6)}, ${lon.toFixed(6)}`);
+      } else {
+        marker.setLatLng([lat, lon]);
+        map.panTo([lat, lon]);
+      }
+    }
+
+    function updatePosition(pos) {
+      const lat = pos.coords.latitude;
+      const lon = pos.coords.longitude;
+      const acc = pos.coords.accuracy;
+      const speedMs = pos.coords.speed;
+      const speedKmh = (speedMs === null) ? null : (speedMs * 3.6);
+
+      if (!map) initMap(lat, lon);
+
+      if (marker) marker.setLatLng([lat, lon]);
+      trail.push([lat, lon]);
+      if (polyline) polyline.setLatLngs(trail);
+
+      const sTxt = (speedKmh === null) ? "brak" : speedKmh.toFixed(1) + " km/h";
+      dbg(`Pozycja: ${lat.toFixed(6)}, ${lon.toFixed(6)} • Dokładność: ${acc} m • Prędkość: ${sTxt}`);
+    }
+
+    function onError(err) {
+      dbg("Błąd lokalizacji: " + err.message + " (kod " + err.code + ")");
+    }
+
+    if ("geolocation" in navigator) {
+      navigator.geolocation.getCurrentPosition((pos) => {
+        updatePosition(pos);
+        navigator.geolocation.watchPosition(updatePosition, onError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 });
+      }, onError, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
+    } else {
+      dbg("Twoja przeglądarka nie obsługuje geolokalizacji.");
+    }
+  </script>
+</body>
+</html>
